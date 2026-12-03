@@ -622,10 +622,12 @@ class PythonCoverageAnalyzer(CoverageAnalyzer):
         """Wylicza metryki pokrycia dla każdej funkcji wykrytej przez AST."""
         function_coverages: list[FunctionCoverage] = []
         for fn in ast_result.functions:
+            # Agregujemy wyłącznie linie ciała funkcji (bez dekoratorów i nagłówka `def`),
+            # aby zaimportowane, lecz niewywołane funkcje raportowały 0.0% pokrycia.
             fn_executable = frozenset(
                 line
                 for line in ast_result.executable_lines
-                if fn.start_line <= line <= fn.end_line
+                if fn.body_start_line <= line <= fn.end_line
             )
             fn_covered = fn_executable & executed_lines
             executable_count = len(fn_executable)

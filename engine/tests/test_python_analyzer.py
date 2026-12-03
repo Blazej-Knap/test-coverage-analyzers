@@ -125,16 +125,23 @@ class TestPythonCoverageAnalyzer(unittest.TestCase):
         self.assertEqual(calc_cov.uncovered_lines, 2)
         self.assertEqual(calc_cov.coverage_percent, 89.47)
 
-        # Weryfikacja pokrycia poszczególnych funkcji.
+        # Weryfikacja pokrycia poszczególnych funkcji (wyłącznie ciało bez nagłówka `def`).
         functions_by_name = {fn.name: fn for fn in calc_cov.functions}
+        self.assertEqual(functions_by_name["add"].executable_lines, 1)
+        self.assertEqual(functions_by_name["add"].covered_lines, 1)
         self.assertEqual(functions_by_name["add"].coverage_percent, 100.0)
-        self.assertEqual(functions_by_name["divide"].executable_lines, 4)
-        self.assertEqual(functions_by_name["divide"].covered_lines, 3)
-        self.assertEqual(functions_by_name["divide"].coverage_percent, 75.0)
+        self.assertEqual(functions_by_name["divide"].executable_lines, 3)
+        self.assertEqual(functions_by_name["divide"].covered_lines, 2)
+        self.assertEqual(functions_by_name["divide"].coverage_percent, 66.67)
+        self.assertEqual(functions_by_name["weighted_sum"].executable_lines, 2)
+        self.assertEqual(functions_by_name["weighted_sum"].covered_lines, 2)
         self.assertEqual(functions_by_name["weighted_sum"].coverage_percent, 100.0)
-        self.assertEqual(functions_by_name["classify_number"].executable_lines, 6)
-        self.assertEqual(functions_by_name["classify_number"].covered_lines, 5)
-        self.assertEqual(functions_by_name["classify_number"].coverage_percent, 83.33)
+        self.assertEqual(functions_by_name["classify_number"].executable_lines, 5)
+        self.assertEqual(functions_by_name["classify_number"].covered_lines, 4)
+        self.assertEqual(functions_by_name["classify_number"].coverage_percent, 80.0)
+        self.assertEqual(functions_by_name["MemoryCalculator.power"].start_line, 46)
+        self.assertEqual(functions_by_name["MemoryCalculator.power"].executable_lines, 1)
+        self.assertEqual(functions_by_name["MemoryCalculator.power"].covered_lines, 1)
         self.assertEqual(
             functions_by_name["MemoryCalculator.power"].coverage_percent, 100.0
         )
@@ -597,6 +604,105 @@ class TestPythonCoverageAnalyzer(unittest.TestCase):
             self.assertNotIn("engine.custom_mod", sys.modules)
             self.assertEqual(sys.path, path_before)
             self.assertIsNone(sys.gettrace())
+
+    def test_uncalled_imported_functions_report_zero_percent_while_file_keeps_def_headers(
+        self,
+    ) -> None:
+        """Niewywołane funkcje (w tym `@classmethod` i wieloliniowe `def`) mają 0.0% pokrycia."""
+        with tempfile.TemporaryDirectory() as tmp_dir:
+            root = Path(tmp_dir)
+            (root / "sample_mod.py").write_text(
+                textwrap.dedent(
+                    '''\
+                    def called_helper(value: int) -> int:
+                        return value + 1
+
+
+                    def unused_simple(x: int) -> int:
+                        """Funkcja nigdy niewywołana."""
+                        doubled = x * 2
+                        return doubled
+
+
+                    def unused_multiline(
+                        first: int,
+                        second: int,
+                    ) -> int:
+                        total = first + second
+                        return total
+
+
+                    class Factory:
+                        @classmethod
+                        def unused_classmethod(
+                            cls,
+                            raw: str,
+                        ) -> str:
+                            """Metoda klasowa niewywołana."""
+                            cleaned = raw.strip()
+                            return cleaned
+                    '''
+                ),
+                encoding="utf-8",
+            )
+            (root / "test_sample_mod.py").write_text(
+                textwrap.dedent(
+                    """\
+                    import unittest
+                    from sample_mod import called_helper
+
+                    class TestSampleMod(unittest.TestCase):
+                        def test_called_helper(self) -> None:
+                            self.assertEqual(called_helper(4), 5)
+                    """
+                ),
+                encoding="utf-8",
+            )
+
+            report = self.analyzer.analyze(root)
+
+            self.assertEqual(len(report.files), 1)
+            file_cov = report.files[0]
+            functions_by_name = {fn.name: fn for fn in file_cov.functions}
+
+            # Wywołana funkcja ma 100% pokrycia.
+            self.assertEqual(functions_by_name["called_helper"].start_line, 1)
+            self.assertEqual(functions_by_name["called_helper"].executable_lines, 1)
+            self.assertEqual(functions_by_name["called_helper"].covered_lines, 1)
+            self.assertEqual(functions_by_name["called_helper"].coverage_percent, 100.0)
+
+            # Zwykła niewywołana funkcja ma 0.0%, ale `start_line` wskazuje linię `def`.
+            self.assertEqual(functions_by_name["unused_simple"].start_line, 5)
+            self.assertEqual(functions_by_name["unused_simple"].executable_lines, 2)
+            self.assertEqual(functions_by_name["unused_simple"].covered_lines, 0)
+            self.assertEqual(functions_by_name["unused_simple"].coverage_percent, 0.0)
+
+            # Funkcja z wieloliniową sygnaturą `def` ma 0.0% i `start_line` na początku `def`.
+            self.assertEqual(functions_by_name["unused_multiline"].start_line, 11)
+            self.assertEqual(functions_by_name["unused_multiline"].executable_lines, 2)
+            self.assertEqual(functions_by_name["unused_multiline"].covered_lines, 0)
+            self.assertEqual(functions_by_name["unused_multiline"].coverage_percent, 0.0)
+
+            # Metoda z `@classmethod` i wieloliniowym `def` ma 0.0%, a `start_line` wskazuje dekorator.
+            cls_method = functions_by_name["Factory.unused_classmethod"]
+            self.assertEqual(cls_method.start_line, 20)
+            self.assertEqual(cls_method.end_line, 27)
+            self.assertEqual(cls_method.executable_lines, 2)
+            self.assertEqual(cls_method.covered_lines, 0)
+            self.assertEqual(cls_method.coverage_percent, 0.0)
+
+            # Poziom pliku nadal wlicza nagłówki `def`, `class` i dekoratory jako pokryte linie modułu.
+            self.assertEqual(file_cov.executable_lines, 13)
+            self.assertEqual(file_cov.covered_lines, 7)
+            self.assertEqual(file_cov.uncovered_lines, 6)
+            lines_by_no = {line.line_number: line.status for line in file_cov.lines}
+            self.assertEqual(lines_by_no[5], LineStatus.COVERED)
+            self.assertEqual(lines_by_no[11], LineStatus.COVERED)
+            self.assertEqual(lines_by_no[20], LineStatus.COVERED)
+            self.assertEqual(lines_by_no[21], LineStatus.COVERED)
+            self.assertEqual(lines_by_no[7], LineStatus.UNCOVERED)
+            self.assertEqual(lines_by_no[15], LineStatus.UNCOVERED)
+            self.assertEqual(lines_by_no[26], LineStatus.UNCOVERED)
 
 
 if __name__ == "__main__":

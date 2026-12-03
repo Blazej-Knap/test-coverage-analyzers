@@ -18,6 +18,7 @@ class FunctionInfo:
     name: str
     start_line: int
     end_line: int
+    body_start_line: int
 
 
 @dataclass(frozen=True)
@@ -95,12 +96,19 @@ class _AstCodeVisitor(ast.NodeVisitor):
         ]
         start_line = min(candidate_starts)
         end_line = node.end_lineno if node.end_lineno is not None else node.lineno
+        # Początek ciała funkcji pomija dekoratory i nagłówek `def` (także wieloliniowy).
+        body_start_line = (
+            node.body[0].lineno
+            if node.body and hasattr(node.body[0], "lineno")
+            else node.lineno
+        )
 
         self._functions.append(
             FunctionInfo(
                 name=self._build_qualified_name(node.name),
                 start_line=start_line,
                 end_line=end_line,
+                body_start_line=body_start_line,
             )
         )
 

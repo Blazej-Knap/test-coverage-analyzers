@@ -27,11 +27,16 @@ class TestAstAnalyzer(unittest.TestCase):
             {11, 13, 16, 18, 19, 20, 23, 26, 30, 33, 35, 36, 37, 38, 40, 43, 46, 47, 49}
         )
         expected_functions = (
-            FunctionInfo(name="add", start_line=11, end_line=13),
-            FunctionInfo(name="divide", start_line=16, end_line=20),
-            FunctionInfo(name="weighted_sum", start_line=23, end_line=30),
-            FunctionInfo(name="classify_number", start_line=33, end_line=40),
-            FunctionInfo(name="MemoryCalculator.power", start_line=46, end_line=49),
+            FunctionInfo(name="add", start_line=11, end_line=13, body_start_line=12),
+            FunctionInfo(name="divide", start_line=16, end_line=20, body_start_line=17),
+            FunctionInfo(name="weighted_sum", start_line=23, end_line=30, body_start_line=24),
+            FunctionInfo(name="classify_number", start_line=33, end_line=40, body_start_line=34),
+            FunctionInfo(
+                name="MemoryCalculator.power",
+                start_line=46,
+                end_line=49,
+                body_start_line=48,
+            ),
         )
 
         self.assertEqual(result.total_lines, 49)
@@ -63,7 +68,7 @@ class TestAstAnalyzer(unittest.TestCase):
         self.assertEqual(result.executable_lines, frozenset({6, 9, 12}))
         self.assertEqual(
             result.functions,
-            (FunctionInfo(name="Sample.run", start_line=9, end_line=12),),
+            (FunctionInfo(name="Sample.run", start_line=9, end_line=12, body_start_line=10),),
         )
 
     def test_multiline_statement_counts_only_start_line(self) -> None:
@@ -187,9 +192,40 @@ class TestAstAnalyzer(unittest.TestCase):
         self.assertEqual(
             result.functions,
             (
-                FunctionInfo(name="identity", start_line=1, end_line=2),
-                FunctionInfo(name="fetch", start_line=4, end_line=8),
-                FunctionInfo(name="fetch.inner", start_line=6, end_line=7),
+                FunctionInfo(name="identity", start_line=1, end_line=2, body_start_line=2),
+                FunctionInfo(name="fetch", start_line=4, end_line=8, body_start_line=6),
+                FunctionInfo(name="fetch.inner", start_line=6, end_line=7, body_start_line=7),
+            ),
+        )
+
+    def test_body_start_line_skips_decorators_and_multiline_def_signature(self) -> None:
+        """Rozdziela `start_line` (dekorator/`def`) od `body_start_line` dla wieloliniowego `def`."""
+        source = textwrap.dedent(
+            '''\
+            class Box:
+                @classmethod
+                def build(
+                    cls,
+                    x: int,
+                    y: int,
+                ) -> int:
+                    """Docstring."""
+                    return x + y
+            '''
+        )
+
+        result = self.analyzer.analyze_source(source)
+
+        self.assertEqual(result.executable_lines, frozenset({1, 2, 3, 9}))
+        self.assertEqual(
+            result.functions,
+            (
+                FunctionInfo(
+                    name="Box.build",
+                    start_line=2,
+                    end_line=9,
+                    body_start_line=8,
+                ),
             ),
         )
 
