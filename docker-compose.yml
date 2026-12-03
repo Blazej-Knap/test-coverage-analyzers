@@ -1,0 +1,98 @@
+# Orkiestracja całego systemu: Redis, obraz sandboxa, Backend API, Worker RQ oraz Frontend.
+
+services:
+  # Broker kolejki zadań RQ — dostępny wyłącznie w sieci wewnętrznej kontenerów.
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  # Usługa budująca obraz efemerycznego sandboxa (`coverage-sandbox:latest`).
+  # Nadpisuje entrypoint tylko dla tego jednorazowego sprawdzenia w compose,
+  # nie zmieniając `ENTRYPOINT ["python", "-m", "engine.cli"]` w samym obrazie.
+  coverage-sandbox:
+    build:
+      context: .
+      dockerfile: sandbox/Dockerfile.sandbox
+    image: coverage-sandbox:latest
+    entrypoint: ["python", "-c", "print('coverage-sandbox ready')"]
+    restart: "no"
+
+  # Serwer REST API (FastAPI + SQLite + zlecanie zadań do Redis/RQ).
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: coverage-backend:latest
+    ports:
+      - "8000:8000"
+    environment:
+      DATABASE_URL: sqlite:////app/data/coverage_analyzer.db
+      REDIS_URL: redis://redis:6379/0
+      CORS_ORIGINS: http://localhost:5173,http://127.0.0.1:5173,http://localhost:3000,http://127.0.0.1:3000
+    volumes:
+      - sqlite_data:/app/data
+    depends_on:
+      redis:
+        condition: service_healthy
+    restart: unless-stopped
+
+  # Niezależny proces RQ Worker: klonuje repozytorium do wolumenu `shared_repos`
+  # i deleguje uruchomienie testów do jednorazowego kontenera `coverage-sandbox` (`:ro`, `--network none`).
+  worker:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    image: coverage-backend:latest
+    command: ["python", "-m", "backend.worker"]
+    environment:
+      DATABASE_URL: sqlite:////app/data/coverage_analyzer.db
+      REDIS_URL: redis://redis:6379/0
+      EXECUTION_MODE: docker
+      SANDBOX_IMAGE: coverage-sandbox:latest
+      SANDBOX_REPOS_VOLUME: coverage_shared_repos
+      SANDBOX_SHARED_DIR: /shared_repos
+      SANDBOX_CONTAINER_MOUNT_PATH: /workspace
+      SANDBOX_TIMEOUT_SECONDS: "60"
+      SANDBOX_DEPS_TIMEOUT_SECONDS: "120"
+      SANDBOX_MEM_LIMIT: 512m
+      SANDBOX_CPU_LIMIT: "1.0"
+      SANDBOX_PIDS_LIMIT: "64"
+    volumes:
+      - sqlite_data:/app/data
+      - shared_repos:/shared_repos
+      - /var/run/docker.sock:/var/run/docker.sock
+    depends_on:
+      redis:
+        condition: service_healthy
+      coverage-sandbox:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
+  # Aplikacja kliencka Thin Client (React + TypeScript + Tailwind serwowana przez Nginx).
+  # `VITE_API_URL` wskazuje na adres hosta (`http://localhost:8000`), z którego przeglądarka
+  # użytkownika wysyła żądania HTTP do REST API. Port `3000` jest zgodny z `CORS_ORIGINS`.
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_URL: http://localhost:8000
+    image: coverage-frontend:latest
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  # Trwały wolumen dla pliku bazy danych SQLite współdzielonego przez `backend` i `worker`.
+  sqlite_data:
+  # Nazwany wolumen przekazywany między `worker` (rw) a `coverage-sandbox` (ro).
+  # Jawna nazwa zapewnia 100% zgodności z Windows Docker Desktop (WSL2) bez translacji ścieżek hosta.
+  shared_repos:
+    name: coverage_shared_repos

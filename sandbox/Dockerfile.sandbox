@@ -1,0 +1,35 @@
+# Minimalny, utwardzony obraz efemerycznego kontenera `coverage-sandbox`.
+#
+# Założenia izolacji i bezpieczeństwa:
+# - brak `git`, brak `backend/`, brak dostępu do bazy SQLite i gniazda Dockera,
+# - brak zewnętrznych bibliotek pomiaru pokrycia (wyłącznie własny `engine/`),
+# - instalowany jest jedynie lekki runner testów `pytest` (uruchamiany pod `sys.settrace`),
+# - wykonanie jako nieuprzywilejowany użytkownik non-root (`sandbox`, UID/GID 10001).
+
+FROM python:3.11-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    PIP_NO_CACHE_DIR=1 \
+    PYTHONPATH=/app \
+    HOME=/tmp \
+    TMPDIR=/tmp
+
+WORKDIR /app
+
+# Instalujemy wyłącznie czysty `pytest` (bez żadnych wtyczek typu pytest-cov).
+RUN pip install --no-cache-dir "pytest>=8.0.0,<10.0.0"
+
+# Kopiujemy wyłącznie kod produkcyjny autorskiego silnika analizy (`engine/`).
+COPY engine /app/engine
+RUN rm -rf /app/engine/tests \
+    && chmod -R a+rX /app/engine
+
+# Dedykowany użytkownik systemowy bez uprawnień administratora i bez powłoki logowania.
+RUN groupadd --gid 10001 sandbox \
+    && useradd --uid 10001 --gid 10001 --no-create-home --shell /usr/sbin/nologin sandbox
+
+USER sandbox
+
+# Punkt wejścia wypisuje na stdout wyłącznie czysty raport JSON zgodny z kontraktem API.
+ENTRYPOINT ["python", "-m", "engine.cli"]

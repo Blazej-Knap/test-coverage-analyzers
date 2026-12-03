@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="pl">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Analizator Pokrycia Kodu Testami</title>
+    <script>
+      // Synchroniczny skrypt anti-FOUC: ustawia klasę `dark` na `<html>` jeszcze przed
+      // załadowaniem bundla Reacta (na podstawie localStorage lub preferencji systemowych),
+      // aby zapobiec mignięciu jasnego tła przy odświeżeniu strony w trybie ciemnym.
+      (function () {
+        try {
+          var stored = localStorage.getItem("coverage-analyzer-theme");
+          var prefersDark =
+            window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+          if (stored === "dark" || (!stored && prefersDark)) {
+            document.documentElement.classList.add("dark");
+          }
+        } catch (error) {
+          // Brak dostępu do localStorage (np. tryb prywatny) — pozostaje domyślny motyw jasny.
+        }
+      })();
+    </script>
+  </head>
+  <body class="bg-slate-50 text-slate-900 antialiased transition-colors duration-200 dark:bg-slate-950 dark:text-slate-100">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>

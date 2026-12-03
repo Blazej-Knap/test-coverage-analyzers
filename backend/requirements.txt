@@ -1,0 +1,12 @@
+# Zależności warstwy Backend API, kolejki zadań RQ oraz klienta Docker SDK
+# (pomiar pokrycia kodu realizuje wyłącznie autorski pakiet engine/).
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.30.0,<1.0.0
+sqlalchemy>=2.0.35,<3.0.0
+pydantic>=2.9.0,<3.0.0
+httpx>=0.27.0,<1.0.0
+redis>=5.0.0,<8.0.0
+rq>=2.0.0,<3.0.0
+docker>=7.0.0,<8.0.0
+# Biblioteka fakeredis służy wyłącznie do testów integracyjnych kolejki offline (pytest).
+fakeredis>=2.25.0,<3.0.0
