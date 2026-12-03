@@ -107,7 +107,7 @@ python -m engine.cli https://github.com/owner/repo --test-runner auto --timeout 
 
 ### Uruchomienie testów automatycznych i walidacji typów
 
-Zestaw obejmuje **96 testów automatycznych** (`engine/tests` + `backend/tests`) oraz walidację typów TypeScript.
+Zestaw obejmuje **98 testów automatycznych** (47 w `engine/tests` + 51 w `backend/tests`) oraz walidację typów TypeScript.
 
 **Windows (PowerShell):**
 
